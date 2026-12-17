@@ -7,28 +7,17 @@ Hacé doble clic en index.html: se abre la vista 2D, y con el botón 3D (o la te
 Se abre en tu navegador (Chrome, Edge o Firefox actualizados).
 No necesita internet ni servidor: todo lo que usa está en esta carpeta.
 
-Qué hay en la carpeta
----------------------
-celula.html              La página 3D: modelos, animaciones e interfaz.
-celula2d.html            La versión 2D: ilustración plana interactiva (se abre con el botón 2D o la tecla V).
-datos.js                 Textos de cada estructura, compartidos por las dos vistas.
-index.html               Entrada: abre la vista 2D (celula2d.html). GitHub Pages abre index.html por defecto.
-.nojekyll                Archivo vacío: le indica a GitHub Pages que publique los archivos tal cual.
-lib/three-bundle.js      three.js r160 (motor 3D) con los complementos que usa la página:
-                         controles de órbita, posprocesado (bloom), entorno de luz y utilidades de geometría.
-lib/LICENSE-three.txt    Licencia MIT de three.js.
-fonts/fuentes.css        Tipografías Inter y Space Grotesk, incrustadas.
-fonts/OFL-*.txt          Licencias de las tipografías (SIL Open Font License 1.1).
+Por dónde empezar
+-----------------
+La vista 2D no requiere WebGL. Hacé clic en una estructura o buscá su nombre
+o una función con la lupa. En el celular, deslizá la lista inferior y tocá
+el nombre de la célula, arriba a la izquierda, para ver la ficha general.
+Abrí «Cómo funciona», «Ponete a prueba» y «Fuentes de esta ficha».
+La guía de escala indica qué proporciones son esquemáticas.
 
-Si movés o copiás el proyecto, llevá la carpeta completa: celula.html necesita datos.js, lib/ y fonts/ a su lado.
-
-Publicar en GitHub Pages
-------------------------
-1. Creá un repositorio público en github.com (por ejemplo "celula-3d").
-2. Add file > Upload files: arrastrá TODO el contenido de esta carpeta (incluido .nojekyll
-   y las carpetas lib y fonts) y hacé "Commit changes".
-3. Settings > Pages > Build and deployment: "Deploy from a branch", rama main, carpeta / (root), Save.
-4. En uno o dos minutos queda en https://TU-USUARIO.github.io/celula-3d/
+Para compartir la aplicación, copiá la carpeta completa con sus HTML, CSS, JS,
+lib/ y fonts/. El motor 3D y las tipografías se incluyen localmente. Las carpetas
+tools/ y tests/ son opcionales para desarrollar y probar (ver README.md).
 
 Estructura interna
 ------------------
@@ -39,15 +28,14 @@ componente señalado y explicado. "Volver" o Esc regresan a la célula.
 Fuentes
 -------
 Los textos se revisaron con bibliografía de referencia (Alberts, Cooper, OpenStax y artículos científicos).
-La lista completa está en datos.js, en el README y en la ventana "Comparar".
+Cada ficha tiene dos enlaces externos que se consultan con internet. «Comparar» incluye referencias generales.
 
 Requisitos
 ----------
-Un navegador con WebGL2 (cualquier Chrome, Edge o Firefox de los últimos años) y aceleración
-por hardware activada.
+Para el modelo 3D: navegador actualizado con WebGL2 y aceleración gráfica. Si no está disponible, usá 2D.
 
 Controles
 ---------
 Arrastrar: rotar · Rueda o pellizco: acercar · Clic derecho: desplazar · Clic: ver información
-Teclas: 1 / 2 cambia de célula · V cambia entre 3D y 2D · E abre la estructura interna de la parte elegida · C corte · L etiquetas · T recorrido · R vista · Espacio pausa
+Teclas: / buscar · I aislar · 1 / 2 cambia de célula · V cambia entre 3D y 2D · E abre la estructura interna de la parte elegida · C corte · L etiquetas · T recorrido · R vista · Espacio pausa
         Flechas: estructura anterior / siguiente · Esc: cerrar
