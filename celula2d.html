@@ -241,7 +241,14 @@ a.btn{text-decoration:none}
 .src a{color:var(--acc);word-break:break-all}
 </style>
 <!-- Textos de cada estructura (compartidos con la versión 3D) -->
+<link rel="stylesheet" href="atlas.css">
+<link rel="stylesheet" href="fichas.css">
+<link rel="stylesheet" href="leyenda.css">
 <script src="datos.js"></script>
+<script src="ciencia.js"></script>
+<script src="leyenda.js"></script>
+<script src="fichas.js"></script>
+<script src="motor.js"></script>
 </head>
 <body>
 <div class="bgl" id="bgEuk"></div><div class="bgl" id="bgPro"></div><div id="grid"></div>
@@ -321,14 +328,14 @@ a.btn{text-decoration:none}
 </nav>
 
 <div id="hint"><b>Arrastrá</b> para mover · <b>rueda / pellizco</b> para acercar · <b>clic</b> en una estructura para ver su información</div>
-<div id="badge"><b id="badgeT">Célula eucariota animal</b><span id="badgeS">Ilustración esquemática 2D · proporciones aproximadas</span></div>
+<div id="badge"><b id="badgeT">Célula eucariota animal</b><span id="badgeS">Esquema 2D · escala orientativa</span></div>
 <div id="scale"><div class="bar"></div><span>—</span></div>
 
 <div class="modal hidden" id="modal" role="dialog" aria-modal="true" aria-labelledby="cmpTitle">
   <div class="card glass">
-    <div class="card-h"><h2 id="cmpTitle">Eucariota vs. Procariota</h2>
+    <div class="card-h"><h2 id="cmpTitle">Célula animal y bacteria</h2>
       <button class="ip-x" id="modalX" aria-label="Cerrar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-    <p class="sub">Las dos grandes organizaciones celulares de la vida. Las diferencias clave están en la compartimentación interna.</p>
+    <p class="sub">Comparamos una célula animal y un bacilo gramnegativo. Otros grupos pueden tener estructuras distintas.</p>
     <table class="cmp" id="cmpTable"></table>
     <div class="same" id="cmpSame"></div>
     <div class="src"><h4>Fuentes consultadas</h4><ol id="cmpSrc"></ol></div>
@@ -342,7 +349,7 @@ if (!window.CELULA_DATOS) {
   document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;inset:0;display:grid;place-items:center;z-index:99;background:#03060f;color:#8fa3c4;padding:20px;text-align:center">No se encontraron los textos de la célula: el archivo <b>&nbsp;datos.js&nbsp;</b> tiene que estar junto a celula2d.html.</p>');
   return;
 }
-var D = window.CELULA_DATOS, INFO = D.INFO, CMP = D.CMP, PRES = D.PRES, FUENTES = D.FUENTES || [];
+const { INFO } = window.CELULA_DATOS;
 
 /* =========================================================
    Utilidades
@@ -360,7 +367,7 @@ function rng(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const R = rng(20261008);
+let R = rng(20261008);
 const rr = (a, b) => a + (b - a) * R();
 const ease = { inOut: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) };
 function el(tag, attrs, parent) {
@@ -443,8 +450,8 @@ function buildEuk() {
     const end = memPt(a, 0, 0.94);
     const mx = (CS[0] + end[0]) / 2 + rr(-30, 30), my = (CS[1] + end[1]) / 2 + rr(-30, 30);
     const d = `M${CS[0]},${CS[1]}Q${f1(mx)},${f1(my)} ${f1(end[0])},${f1(end[1])}`;
-    const s = stroke(gSk, { d, stroke: '#8fd8ff', 'stroke-width': 1.6, opacity: 0.5 });
-    mts.push(s.vis);
+    stroke(gSk, { d, stroke: '#8fd8ff', 'stroke-width': 1.6, opacity: 0.5 });
+    mts.push({ mx, my, end });
   }
   const sparks = [];
   for (let i = 0; i < 7; i++) sparks.push({ mt: mts[(i * 5 + 2) % mts.length], off: rr(0, 1), sp: rr(0.07, 0.13), e: el('circle', { r: 2.8, fill: '#e6f7ff', class: 'nohit' }, gSk) });
@@ -658,9 +665,10 @@ function buildEuk() {
   c.anchors.cilios = (() => { const b = memPt(-1.85, 0), nn = memNormal(-1.85); return [b[0] + nn[0] * 52, b[1] + nn[1] * 52]; })();
 
   c.tick.push((t) => {
-    cyto.setAttribute('d', memPath(t));
-    memOut.set(memPath(t));
-    memIn.setAttribute('d', memPath(t));
+    const membrane = memPath(t);
+    cyto.setAttribute('d', membrane);
+    memOut.set(membrane);
+    memIn.setAttribute('d', membrane);
     cortex.setAttribute('d', memPath(t, 0.955));
     for (const p of prots) {
       const q = memPt(p.a, t), deg = (Math.atan2(memNormal(p.a)[1], memNormal(p.a)[0]) * 180) / Math.PI;
@@ -672,8 +680,10 @@ function buildEuk() {
       p.e.setAttribute('cy', f1(EC.y + EC.ry * p.rho * Math.sin(a)));
     }
     for (const s of sparks) {
-      const L = s.mt.getTotalLength(), u = (s.off + t * s.sp) % 1, q = s.mt.getPointAtLength(u * L);
-      s.e.setAttribute('cx', f1(q.x)); s.e.setAttribute('cy', f1(q.y));
+      // Evaluar la curva cuadrática sin forzar un recálculo del árbol SVG.
+      const { mx, my, end } = s.mt, u = (s.off + t * s.sp) % 1, k = 1 - u;
+      s.e.setAttribute('cx', f1(k*k*CS[0] + 2*k*u*mx + u*u*end[0]));
+      s.e.setAttribute('cy', f1(k*k*CS[1] + 2*k*u*my + u*u*end[1]));
       s.e.setAttribute('opacity', f1(Math.sin(u * Math.PI)));
     }
     for (const m of mitos) {
@@ -722,7 +732,7 @@ function inRod(x, y, r) { const cx = Math.max(PC.x - PC.hL, Math.min(PC.x + PC.h
 function buildPro() {
   const c = makeCell('pro');
   c.bbox = { x: -90, y: 160, w: 1030, h: 420 };
-  c.center = [PC.x, PC.y]; c.radius = PC.hL + PC.r; c.umPerUnit = 0.0042; c.labelMode = 'rows';
+  c.center = [PC.x, PC.y]; c.radius = PC.hL + PC.r; c.umPerUnit = 0.0033; c.labelMode = 'rows';
   const { x: X, y: Y, hL, r } = PC;
 
   /* --- flagelo: cuerpo basal, gancho y filamento helicoidal --- */
@@ -832,10 +842,17 @@ function buildPro() {
    INTERFAZ
    ========================================================= */
 const stage = $('#stage');
-const cells = { euk: buildEuk(), pro: buildPro() };
-const S = { cell: 'euk', sel: null, hover: null, labels: true, paused: false, iso: false, tour: false, tourT: 0 };
+const cells = {};
+function ensureCell(key) {
+  if (cells[key]) return;
+  // Semillas por modelo: el dibujo no depende del orden de navegación.
+  R = rng(key === 'euk' ? 20261008 : 20261009);
+  const c = cells[key] = key === 'euk' ? buildEuk() : buildPro();
+  for (const f of c.tick) f(0, 0);
+}
+const S = { cell: null, sel: null, hover: null, labels: true, paused: matchMedia('(prefers-reduced-motion: reduce)').matches, iso: false, tour: false };
 const infoEl = $('#info'), listEl = $('#partList'), labelsEl = $('#labels'), linesEl = $('#lines'), tipEl = $('#tip');
-const isNarrow = () => innerWidth < 860;
+const isNarrow = () => innerWidth <= 860;
 const partInfo = (id) => INFO[S.cell].parts.find((p) => p.id === id);
 
 /* ---------- cámara 2D: centro (cx, cy) en unidades del dibujo y zoom k en px por unidad ---------- */
@@ -844,8 +861,10 @@ let homeK = 1, region = { x0: 0, x1: 1, y0: 0, y1: 1 };
 function updateRegion() {
   const W = innerWidth, H = innerHeight;
   if (isNarrow()) {
-    const bottom = S.sel ? infoEl.getBoundingClientRect().top - 8 : H - 140;
-    region = { x0: 8, x1: W - 8, y0: 74, y1: Math.max(140, bottom) };
+    const panel = S.sel ? infoEl.getBoundingClientRect() : null;
+    const lateral = panel && panel.width < W * 0.6;
+    const bottom = panel && !lateral ? panel.top - 8 : H - 140;
+    region = { x0: 8, x1: (lateral ? panel.left : W) - 8, y0: 74, y1: Math.max(140, bottom) };
   } else {
     region = { x0: $('#list').getBoundingClientRect().right + 12, x1: $('#info').getBoundingClientRect().left - 12, y0: 88, y1: H - 92 };
   }
@@ -868,14 +887,17 @@ function clampK(k) { return Math.max(homeK * 0.5, Math.min(homeK * 9, k)); }
 function toWorld(sx, sy) { const [ox, oy] = screenC(); return [cam.cx + (sx - ox) / cam.k, cam.cy + (sy - oy) / cam.k]; }
 function toScreen(x, y) { const [ox, oy] = screenC(); return [(x - cam.cx) * cam.k + ox, (y - cam.cy) * cam.k + oy]; }
 function zoomAt(sx, sy, f) {
+  invalidate();
   const w = toWorld(sx, sy), k = clampK(cam.k * f), [ox, oy] = screenC();
   cam.k = camT.k = k;
   cam.cx = camT.cx = w[0] - (sx - ox) / k;
   cam.cy = camT.cy = w[1] - (sy - oy) / k;
 }
+let lastViewBox = '';
 function applyCam() {
   const [ox, oy] = screenC(), W = innerWidth, H = innerHeight;
-  stage.setAttribute('viewBox', `${(cam.cx - ox / cam.k).toFixed(2)} ${(cam.cy - oy / cam.k).toFixed(2)} ${(W / cam.k).toFixed(2)} ${(H / cam.k).toFixed(2)}`);
+  const nextViewBox = `${(cam.cx - ox / cam.k).toFixed(2)} ${(cam.cy - oy / cam.k).toFixed(2)} ${(W / cam.k).toFixed(2)} ${(H / cam.k).toFixed(2)}`;
+  if (lastViewBox !== nextViewBox) { stage.setAttribute('viewBox', nextViewBox); lastViewBox = nextViewBox; }
 }
 function focusPart(id) {
   const g = cells[S.cell].parts[id];
@@ -887,15 +909,20 @@ function focusPart(id) {
 
 /* ---------- selección y resaltado ---------- */
 function select(id, opt = {}) {
+  invalidate();
+  const previous = S.sel;
   S.sel = id || null;
-  S.tourT = 0;
+  if (!S.sel) S.iso = false;
+  scheduleTour();
   for (const [pid, g] of Object.entries(cells[S.cell].parts)) g.classList.toggle('sel', pid === S.sel);
   stage.classList.toggle('iso', S.iso && !!S.sel);
   renderInfo(); syncList(); updateRegion();
   if (S.sel && opt.focus !== false) focusPart(S.sel);
+  else if (previous && !S.sel) flyHome(false);
 }
 function setHover(id, fromStage) {
   if (S.hover === id) return;
+  invalidate();
   S.hover = id;
   for (const [pid, g] of Object.entries(cells[S.cell].parts)) g.classList.toggle('hov', pid === id);
   if (id && fromStage) { tipEl.textContent = partInfo(id)?.name || ''; tipEl.classList.add('show'); }
@@ -910,35 +937,10 @@ function step(d) {
 }
 
 /* ---------- panel de información ---------- */
-const X_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 function renderInfo() {
-  const C = INFO[S.cell];
-  let h;
-  if (!S.sel) {
-    h = `<div class="ip-kicker">${C.kicker}</div>
-      <div class="ip-head" style="--c:${C.color}"><div><h3 style="font-size:25px;margin-top:4px">${C.title}</h3></div></div>
-      <p>${C.desc}</p>
-      <div class="ip-grid">${C.facts.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>
-      ${C.basis ? `<p class="ip-src"><b>Basado en:</b> ${C.basis}</p>` : ''}
-      <div class="ip-fact" style="--c:${C.color}"><b>Cómo explorar</b>Hacé clic en cualquier estructura del dibujo, de la lista o de las etiquetas. Con <em>Recorrido</em> las ves todas, una por una. ¿Querés girarla? Pasá a la vista <em>3D</em>.</div>
-      <div class="ip-actions" style="--c:${C.color}"><button class="btn" data-act="tour">Recorrido guiado</button><button class="btn" data-act="cmp">Comparar</button></div>`;
-  } else {
-    const i = C.parts.findIndex((p) => p.id === S.sel), p = C.parts[i];
-    h = `<div class="ip-head" style="--c:${p.color}"><span class="ip-dot"></span>
-        <div><div class="ip-kicker">${p.cat}</div><h3>${p.name}</h3></div>
-        <button class="ip-x" data-act="close" aria-label="Cerrar">${X_ICON}</button></div>
-      <p>${p.desc}</p>
-      <h4>Funciones</h4><ul style="--c:${p.color}">${p.fn.map((f) => `<li>${f}</li>`).join('')}</ul>
-      <div class="ip-grid"><div><span>Tamaño</span><b>${p.size}</b></div><div><span>Presente en</span><b>${PRES[p.id] || (S.cell === 'euk' ? 'Eucariotas' : 'Procariotas')}</b></div></div>
-      <div class="ip-fact" style="--c:${p.color}"><b>¿Sabías que…?</b>${p.fact}</div>
-      <div class="ip-actions" style="--c:${p.color}"><button class="btn" data-act="focus">Enfocar</button><button class="btn ${S.iso ? 'on' : ''}" data-act="iso">Aislar</button></div>
-      ${p.detail && INFO[p.detail] ? `<a class="btn ip-detail" href="celula.html?detalle=${p.detail}" style="--c:${p.color}">Estructura interna en 3D: ${INFO[p.detail].title}</a>` : ''}
-      <div class="ip-nav"><button data-act="prev" aria-label="Anterior">‹</button><span>${i + 1} / ${C.parts.length}</span><button data-act="next" aria-label="Siguiente">›</button></div>`;
-  }
-  infoEl.innerHTML = h;
+  Fichas.render(infoEl, S, false, stopTour);
   infoEl.classList.remove('swap'); void infoEl.offsetWidth; infoEl.classList.add('swap');
   infoEl.classList.toggle('collapsed', isNarrow() && !S.sel);
-  infoEl.scrollTop = 0;
 }
 infoEl.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
@@ -946,7 +948,7 @@ infoEl.addEventListener('click', (e) => {
   const a = b.dataset.act;
   if (a === 'close') select(null, { focus: false });
   else if (a === 'focus') focusPart(S.sel);
-  else if (a === 'iso') { setIso(!S.iso); b.classList.toggle('on', S.iso); }
+  else if (a === 'iso') { setIso(!S.iso); b.classList.toggle('on', S.iso); b.setAttribute('aria-pressed', String(S.iso)); }
   else if (a === 'prev') step(-1);
   else if (a === 'next') step(1);
   else if (a === 'tour') startTour();
@@ -964,7 +966,7 @@ function syncList() {
   listEl.querySelectorAll('li').forEach((li) => {
     const on = li.dataset.id === S.sel;
     li.classList.toggle('on', on);
-    if (on) li.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    if (on) li.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   });
 }
 listEl.addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) select(li.dataset.id); });
@@ -990,7 +992,7 @@ function buildLabels() {
     linesEl.append(path, dot);
     return { id: p.id, el: e, path, dot, w: 0, h: 0, op: 0, target: 0, x: undefined, y: 0, on: false };
   });
-  requestAnimationFrame(measureLabels);
+  requestAnimationFrame(() => { measureLabels(); invalidate(); });
 }
 function measureLabels() { LBL.forEach((l) => { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }); }
 function updateBounds() {
@@ -999,7 +1001,7 @@ function updateBounds() {
 }
 function placeLabel(it, x, y, ex, ey) {
   const L = it.L;
-  if (L.x === undefined || L.op < 0.03) { L.x = x; L.y = y; } else { L.x += (x - L.x) * 0.22; L.y += (y - L.y) * 0.22; }
+  if (S.paused || L.x === undefined || L.op < 0.03) { L.x = x; L.y = y; } else { L.x += (x - L.x) * 0.22; L.y += (y - L.y) * 0.22; }
   L.el.style.transform = `translate3d(${L.x.toFixed(1)}px,${L.y.toFixed(1)}px,0)`;
   const [px, py] = ex(L), qy = ey(L);
   L.path.setAttribute('d', `M${it.ax.toFixed(1)},${it.ay.toFixed(1)} L${px.toFixed(1)},${(qy ?? py).toFixed(1)}`);
@@ -1048,6 +1050,7 @@ function layoutRows(c, items) {
 }
 function updateLabels(dt) {
   const c = cells[S.cell];
+  if (isNarrow()) bounds.R = region.x1;
   const zoomed = cam.k > homeK * 1.6;
   const showAll = S.labels && !isNarrow() && !zoomed;
   const cs = toScreen(c.center[0], c.center[1]), rpx = c.radius * cam.k, items = [];
@@ -1071,7 +1074,7 @@ function updateLabels(dt) {
     layoutSide(right.sort((a, b) => a.ay - b.ay), 1, cs, rpx);
   }
   for (const L of LBL) {
-    L.op += (L.target - L.op) * Math.min(1, dt * 9);
+    L.op += (L.target - L.op) * (S.paused ? 1 : Math.min(1, dt * 9));
     const o = L.op < 0.01 ? 0 : L.op;
     L.el.style.opacity = o.toFixed(3);
     L.el.style.pointerEvents = o > 0.3 ? 'auto' : 'none';
@@ -1089,7 +1092,8 @@ function updateScale() {
   let best = 0.02;
   for (const n of [0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50]) if (n * pxPerUm <= 130) best = n;
   scaleBar.style.width = Math.max(8, best * pxPerUm).toFixed(0) + 'px';
-  scaleTxt.textContent = best < 1 ? Math.round(best * 1000) + ' nm' : String(best).replace('.', ',') + ' µm';
+  const unit = best < 1 ? Math.round(best * 1000) + ' nm' : String(best).replace('.', ',') + ' µm';
+  if (scaleTxt.textContent !== unit) scaleTxt.textContent = unit;
 }
 
 /* ---------- cambio de célula ---------- */
@@ -1102,10 +1106,12 @@ function updateSeg() {
   seg.classList.toggle('pro', S.cell === 'pro');
 }
 function setCell(key, instant) {
-  if (key === S.cell) return;
+  if (key === S.cell || (key !== 'pro' && key !== 'euk')) return;
+  invalidate();
+  ensureCell(key);
   setHover(null);
-  for (const g of Object.values(cells[S.cell].parts)) g.classList.remove('sel', 'hov');
-  S.cell = key; S.sel = null; S.hover = null;
+  if (S.cell) for (const g of Object.values(cells[S.cell].parts)) g.classList.remove('sel', 'hov');
+  S.cell = key; S.sel = null; S.hover = null; S.iso = false;
   stopTour();
   for (const c of Object.values(cells)) c.g.classList.toggle('off', c.key !== key);
   document.body.classList.toggle('pro', key === 'pro');
@@ -1119,7 +1125,7 @@ seg.addEventListener('click', (e) => { const b = e.target.closest('button'); if 
 
 /* ---------- recorrido guiado ---------- */
 function startTour() { S.tour = true; setOn('tbTour', true); step(1); }
-function stopTour() { S.tour = false; setOn('tbTour', false); }
+function stopTour() { S.tour = false; scheduleTour(); setOn('tbTour', false); }
 
 /* ---------- barra de herramientas ---------- */
 function setOn(id, v) { $('#' + id).classList.toggle('on', v); }
@@ -1129,11 +1135,13 @@ tb('tbTour', () => (S.tour ? stopTour() : startTour()));
 const zoomCenter = (f) => { const [ox, oy] = screenC(); const w = toWorld(ox, oy); camT.k = clampK(camT.k * f); camT.cx = w[0]; camT.cy = w[1]; };
 tb('tbZoomIn', () => zoomCenter(1.4));
 tb('tbZoomOut', () => zoomCenter(1 / 1.4));
-tb('tbPause', () => {
-  S.paused = !S.paused; setOn('tbPause', S.paused);
+function syncPause() {
+  setOn('tbPause', S.paused);
   $('#tbPause span').textContent = S.paused ? 'Reanudar' : 'Pausa';
   $('#tbPause svg').innerHTML = S.paused ? '<path d="M7 4.5v15l13-7.5z"/>' : '<path d="M9 5v14M15 5v14"/>';
-});
+}
+tb('tbPause', () => { S.paused = !S.paused; if (S.paused) stopTour(); syncPause(); });
+syncPause();
 tb('tbReset', () => { select(null, { focus: false }); flyHome(); });
 tb('tbFull', () => {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
@@ -1143,9 +1151,7 @@ tb('tbFull', () => {
 /* ---------- modal comparativo ---------- */
 const modal = $('#modal');
 function openModal() {
-  $('#cmpTable').innerHTML = `<thead><tr><th></th><th>Eucariota</th><th>Procariota</th></tr></thead><tbody>${CMP.rows.map((r) => `<tr><th>${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</tbody>`;
-  $('#cmpSame').innerHTML = CMP.same;
-  $('#cmpSrc').innerHTML = FUENTES.map(([t, u]) => `<li>${t} <a href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\//, '')}</a></li>`).join('');
+  Fichas.compare();
   modal.classList.remove('hidden');
 }
 function closeModal() { modal.classList.add('hidden'); }
@@ -1176,6 +1182,7 @@ stage.addEventListener('pointermove', (e) => {
   if (ptrs.size === 1 && pDown) {
     if (!pDown.moved && Math.hypot(cur.x - pDown.x, cur.y - pDown.y) > 6) { pDown.moved = true; stage.classList.add('dragging'); setHover(null); hideHint(); }
     if (pDown.moved) {
+      invalidate();
       cam.cx = camT.cx = cam.cx - (cur.x - prev.x) / cam.k;
       cam.cy = camT.cy = cam.cy - (cur.y - prev.y) / cam.k;
     }
@@ -1209,7 +1216,7 @@ stage.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!Fichas.handlesShortcut(e)) return;
   const k = e.key.toLowerCase();
   if (k === 'escape') { if (!modal.classList.contains('hidden')) closeModal(); else select(null, { focus: false }); }
   else if (k === '1') setCell('euk');
@@ -1238,34 +1245,31 @@ function onResize() {
 addEventListener('resize', onResize);
 
 /* ---------- bucle ---------- */
-let simT = 0, last = performance.now();
-function frame(now) {
-  requestAnimationFrame(frame);
-  const dt = Math.min((now - last) / 1000, 0.05);
-  last = now;
+const { invalidate, scheduleTour } = window.crearBucleCelular(frame, S, modal, step);
+let simT = 0;
+function frame(dt) {
   if (!S.paused) {
     simT += dt;
     for (const f of cells[S.cell].tick) f(simT, dt);
   }
-  if (S.tour) { S.tourT += dt; if (S.tourT > 7) step(1); }
-  const k = Math.min(1, dt * 5);
+  const k = S.paused ? 1 : Math.min(1, dt * 5);
   cam.cx += (camT.cx - cam.cx) * k; cam.cy += (camT.cy - cam.cy) * k;
   cam.k *= Math.pow(camT.k / cam.k, k);
-  if (isNarrow()) updateRegion();
   applyCam();
   updateLabels(dt);
   updateScale();
 }
 
-for (const c of Object.values(cells)) for (const f of c.tick) f(0, 0);
-renderList(); renderInfo(); buildLabels(); updateSeg(); updateBounds(); updateRegion();
-flyHome(true);
-if (new URLSearchParams(location.search).get('celula') === 'pro') setCell('pro', true);
+setCell(new URLSearchParams(location.search).get('celula') === 'pro' ? 'pro' : 'euk', true);
+if (window.ResizeObserver) new ResizeObserver(() => {
+  updateBounds(); updateRegion(); invalidate();
+}).observe(infoEl);
 applyCam();
-document.fonts?.ready.then(() => { measureLabels(); updateSeg(); updateBounds(); updateRegion(); });
+document.fonts?.ready.then(() => { invalidate(); measureLabels(); updateSeg(); updateBounds(); updateRegion(); });
 window.__cell2d = { cells, S, cam, select, setCell };
-requestAnimationFrame(frame);
+invalidate();
 })();
 </script>
+<script src="atlas.js"></script>
 </body>
 </html>

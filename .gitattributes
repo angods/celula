@@ -1,0 +1,2 @@
+# Los shaders de three.js conservan su espaciado dentro del paquete generado.
+lib/three-bundle.js linguist-generated=true -whitespace
