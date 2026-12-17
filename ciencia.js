@@ -51,6 +51,7 @@
     chromemt: articulo('Ou y col. · Cromatina en 3D (2017)', '10.1126/science.aag0025'),
     reticulo: atlas('Retículo endoplasmático', '5-reticulo'),
     re: libro('Alberts: retículo endoplasmático', 26841),
+    formaRe: ['Shibata y col. · Láminas y túbulos del retículo (2010)', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC3008339/'],
     trafico: atlas('Tráfico vesicular', '5-trafico'),
     salida: atlas('Del retículo al Golgi', '5-reticulo-golgi'),
     intermedio: atlas('Transporte entre retículo y Golgi', '5-reticulo-golgi-a'),
@@ -147,9 +148,9 @@
       'Las imágenes tridimensionales de Ou y colaboradores muestran cadenas irregulares con distinta densidad de empaquetamiento. El dibujo simplifica una organización que cambia en el espacio y en el tiempo.',
       '¿Los cromosomas aparecen recién cuando la célula se divide?',
       'No. También existen entre divisiones. Al compactarse durante la mitosis resultan más fáciles de distinguir al microscopio.'),
-    rer: ficha(['reticulo', 're'],
+    rer: ficha(['re', 'formaRe'],
       'Cuando asoma una señal de destino en una proteína recién iniciada, una partícula de reconocimiento puede dirigir el ribosoma al retículo. Allí la cadena en crecimiento entra por un conducto o se inserta en la membrana.',
-      'Una proteína soluble de secreción pasa al interior del retículo. Un receptor de superficie puede quedar insertado en la membrana del retículo y viajar en vesículas hasta la membrana plasmática.',
+      'Las cisternas y los túbulos integran una red. Algunas cisternas se apilan cerca del núcleo; en células especializadas en secreción pueden ocupar buena parte del citoplasma. Esa distribución cambia según el tipo celular.',
       '¿Hay dos clases permanentes de ribosomas, libres y adheridos?',
       'No. Un mismo ribosoma puede trabajar en uno u otro sitio según la proteína que esté sintetizando.'),
     rel: ficha(['reticulo', 're'],
@@ -366,11 +367,11 @@
       'Distintas combinaciones de exones pueden producir más de un mensaje maduro a partir del mismo gen. Esa selección ocurre antes de que un ribosoma citosólico lea el mensaje.',
       '¿Un ARN recién copiado de un gen ya está siempre listo para traducirse?',
       'No. Muchos precursores requieren varios pasos de procesamiento; además, hay ARN cuya función final no es fabricar una proteína.'),
-    rer: ficha(['reticulo', 'frontera'],
-      'Seguí la membrana exterior del núcleo hacia los sacos del retículo. Los ribosomas se unen del lado del citosol y las cadenas que sintetizan pueden entrar en la cavidad del retículo.',
-      'El ARN mensajero sale por un poro del núcleo. La proteína que se forma a partir de él usa otra puerta, un conducto en la membrana del retículo.',
-      '¿En qué lado de la envoltura nuclear buscarías los ribosomas que traducen esos mensajes?',
-      'En la cara externa. Los ribosomas adheridos se encuentran en la superficie que mira al citosol, no en el espacio entre membranas.')
+    rer: ficha(['frontera', 'formaRe'],
+      'Seguí la membrana nuclear externa hacia una cisterna: el espacio entre las membranas del núcleo se comunica con la luz del retículo. Los ribosomas quedan en la cara que mira al citosol, no dentro de esa luz.',
+      'El dibujo solo muestra algunas cisternas. Los espacios entre ellas no son aberturas del núcleo. Si ves su interior, es porque el esquema está cortado.',
+      'Si el retículo rugoso no aparece por todos lados, ¿qué estructura rodea al núcleo?',
+      'La envoltura nuclear, formada por dos membranas que se unen en los poros. La continuidad con la membrana externa no significa que las cisternas tengan que rodear el núcleo.')
   });
 
   ampliar('mem', {

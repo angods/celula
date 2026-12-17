@@ -208,8 +208,7 @@ table.cmp tbody tr:hover td,table.cmp tbody tr:hover th{background:rgba(255,255,
 #bgEuk{background:radial-gradient(ellipse at 50% 45%,#0b2547 0,#061024 45%,#03060f 75%)}
 #bgPro{background:radial-gradient(ellipse at 50% 45%,#08352f 0,#05181c 45%,#03060f 75%);opacity:0}
 body.pro #bgEuk{opacity:0} body.pro #bgPro{opacity:1}
-#grid{position:fixed;inset:0;pointer-events:none;opacity:.5;
-  background-image:radial-gradient(rgba(150,200,255,.09) 1px,transparent 1.2px);background-size:26px 26px}
+
 #stage{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;outline:none;cursor:grab;
   -webkit-user-select:none;user-select:none}
 #stage.dragging{cursor:grabbing}
@@ -251,7 +250,7 @@ a.btn{text-decoration:none}
 <script src="motor.js"></script>
 </head>
 <body>
-<div class="bgl" id="bgEuk"></div><div class="bgl" id="bgPro"></div><div id="grid"></div>
+<div class="bgl" id="bgEuk"></div><div class="bgl" id="bgPro"></div>
 <svg id="stage" tabindex="0" role="img" aria-label="Ilustración interactiva de la célula">
   <defs>
     <radialGradient id="gCyto" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#1d5a8c" stop-opacity=".55"/><stop offset=".75" stop-color="#14406e" stop-opacity=".5"/><stop offset="1" stop-color="#3b8fd0" stop-opacity=".55"/></radialGradient>
@@ -260,7 +259,14 @@ a.btn{text-decoration:none}
     <linearGradient id="gMito" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7b7f"/><stop offset="1" stop-color="#b8262c"/></linearGradient>
     <radialGradient id="gLyso" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff0b8"/><stop offset=".5" stop-color="#ffd166"/><stop offset="1" stop-color="#c8901e"/></radialGradient>
     <radialGradient id="gPerox" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#c9f5da"/><stop offset=".5" stop-color="#5cd18a"/><stop offset="1" stop-color="#2a8a52"/></radialGradient>
-    <radialGradient id="gProCyto" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#2a6aa8" stop-opacity=".55"/><stop offset="1" stop-color="#5fa8e8" stop-opacity=".5"/></radialGradient>
+    <!-- Luz difusa sobre el citosol: un solo relleno, sin filtros ni figuras superpuestas. -->
+    <radialGradient id="gProCyto" cx="49%" cy="49%" fx="37%" fy="22%" r="61%">
+      <stop offset="0" stop-color="#529fbb" stop-opacity=".72"/>
+      <stop offset=".35" stop-color="#317eaa" stop-opacity=".73"/>
+      <stop offset=".7" stop-color="#1d5d8a" stop-opacity=".78"/>
+      <stop offset=".9" stop-color="#184667" stop-opacity=".86"/>
+      <stop offset="1" stop-color="#2c789d" stop-opacity=".74"/>
+    </radialGradient>
     <radialGradient id="gIncl" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#ffe0c2"/><stop offset=".55" stop-color="#f4a261"/><stop offset="1" stop-color="#b8662a"/></radialGradient>
   </defs>
   <g id="world"></g>
@@ -473,43 +479,50 @@ function buildEuk() {
     el('path', { d, fill: 'none', stroke: '#c6e05f', 'stroke-width': 4, 'stroke-linecap': 'round' }, gRel);
   }
   /* unión con la cisterna más externa del RE rugoso */
-  { const p = nucPt(1.15, 61), d = `M${f1(p[0])},${f1(p[1])}Q${f1(p[0] + 4)},${f1(p[1] + 22)} 560,582`;
+  { const p = nucPt(1.15, 59.4), d = `M${f1(p[0])},${f1(p[1])}Q${f1(p[0] + 4)},${f1(p[1] + 22)} 560,582`;
     el('path', { d, fill: 'none', stroke: '#8fa53a', 'stroke-width': 8, 'stroke-linecap': 'round' }, gRel);
     el('path', { d, fill: 'none', stroke: '#c6e05f', 'stroke-width': 5, 'stroke-linecap': 'round' }, gRel); }
   c.anchors.rel = [615, 606];
 
-  /* --- RE rugoso: cisternas que rodean todo el núcleo, continuas con la envoltura nuclear --- */
+  /* Cisternas localizadas: las zonas sin RE no son aberturas de la envoltura. */
   const gRer = part(c, 'rer');
-  const rerRibs = el('g', {}, gRer);
-  const NS = 3;
-  for (let k = 0; k < 4; k++) {
-    const dr = 22 + k * 13, off = k * 0.7 + 0.3;
-    for (let j = 0; j < NS; j++) {
-      const a0 = off + (j * TAU) / NS + 0.1, a1 = off + ((j + 1) * TAU) / NS - 0.1, pts = [], ribs = [];
-      for (let i = 0; i <= 40; i++) {
-        const a = a0 + ((a1 - a0) * i) / 40, w = 0.012 * Math.sin(a * 9 + k * 2);
-        pts.push(nucPt(a, dr, w));
-      }
-      const d = smooth(pts, false);
-      el('path', { d, fill: 'none', stroke: '#c94f7a', 'stroke-width': 8, 'stroke-linecap': 'round' }, gRer);
-      el('path', { d, fill: 'none', stroke: '#f07ca0', 'stroke-width': 5.5, 'stroke-linecap': 'round' }, gRer);
-      el('path', { d, fill: 'none', stroke: '#ffc6d8', 'stroke-width': 1.6, 'stroke-linecap': 'round', opacity: 0.8 }, gRer);
-      for (let i = 1; i < 40; i++) {
-        for (const sd of [-1, 1]) {
-          const a = a0 + ((a1 - a0) * (i + (sd > 0 ? 0.5 : 0))) / 40, w = 0.012 * Math.sin(a * 9 + k * 2);
-          const p = nucPt(a, dr + sd * 5.6, w);
-          ribs.push(`M${f1(p[0])},${f1(p[1])}h0.01`);
-        }
-      }
-      el('path', { d: ribs.join(''), stroke: '#5b60ff', 'stroke-width': 3.8, 'stroke-linecap': 'round' }, rerRibs);
+  const layers = [
+    [21, 2.37, 4.02, 0.0], [37, 2.27, 4.13, 1.2], [55, 2.38, 3.89, 2.1],
+    [23, 0.16, 1.34, 2.5], [42, 0.32, 1.29, 3.1], [60, 0.47, 1.24, 4.4],
+  ];
+  const sample = (layer, u, dr = 0) => {
+    const [radius, start, end, phase] = layers[layer];
+    const a = start + u * (end - start);
+    return nucPt(a, radius + dr + 4 * Math.sin(3.1 * a + phase) + 2.5 * Math.sin(u * TAU + phase));
+  };
+  const ribPath = [];
+  function cisterna(d, width = 8) {
+    el('path', { d, fill: 'none', stroke: '#a83f62', 'stroke-width': width + 3, 'stroke-linecap': 'round' }, gRer);
+    el('path', { d, fill: 'none', stroke: '#e97394', 'stroke-width': width, 'stroke-linecap': 'round' }, gRer);
+    el('path', { d, fill: 'none', stroke: '#ffbdce', 'stroke-width': width * 0.29, 'stroke-linecap': 'round' }, gRer);
+  }
+  // Se unen puntos de la membrana externa a la cara más próxima de cada pila.
+  for (const [layer, t] of [[0, 0.51], [3, 0.46]]) {
+    const [radius, start, end] = layers[layer], a = start + t * (end - start);
+    const p0 = nucPt(a + 0.075, 7), p1 = sample(layer, t), ctl = nucPt(a + 0.028, radius - 5);
+    cisterna(`M${f1(p0[0])},${f1(p0[1])} Q${f1(ctl[0])},${f1(ctl[1])} ${f1(p1[0])},${f1(p1[1])}`, 5);
+  }
+  for (const [a, b, ta, tb] of [[0, 1, 0.85, 0.83], [1, 2, 0.28, 0.19], [3, 4, 0.25, 0.15], [4, 5, 0.88, 0.93]]) {
+    const p = sample(a, ta), q = sample(b, tb);
+    cisterna(smooth([p, [(p[0] + q[0]) / 2 + 2, (p[1] + q[1]) / 2 + 3], q], false), 4.2);
+  }
+  for (let layer = 0; layer < layers.length; layer++) {
+    const pts = Array.from({ length: 25 }, (_, i) => sample(layer, i / 24));
+    const d = smooth(pts, false);
+    cisterna(d, layer % 3 === 2 ? 6.5 : 8);
+    for (let i = 1; i < 24; i++) for (const sign of [-1, 1]) {
+      const p = sample(layer, (i + (sign > 0 ? 0.3 : 0)) / 24, sign * 5.5);
+      ribPath.push(`M${f1(p[0])},${f1(p[1])}h0.01`);
     }
   }
-  /* conexiones: la membrana nuclear externa se continúa con la primera cisterna */
-  for (const a of [0.9, 2.6, 4.4, 5.6]) {
-    const p0 = nucPt(a, 9), p1 = nucPt(a, 22);
-    el('path', { d: `M${f1(p0[0])},${f1(p0[1])}L${f1(p1[0])},${f1(p1[1])}`, stroke: '#f07ca0', 'stroke-width': 5, 'stroke-linecap': 'round' }, gRer);
-  }
-  c.anchors.rer = nucPt(3.15, 41);
+  el('path', { d: ribPath.join(''), stroke: '#555acb', 'stroke-width': 3.9, 'stroke-linecap': 'round' }, gRer);
+  c.anchors.rer = sample(1, 0.47);
+
 
   /* --- ribosomas libres y polisomas --- */
   const gRib = part(c, 'ribosomas');
@@ -774,7 +787,7 @@ function buildPro() {
   for (let i = 0; i < 50; i++) {
     let x, y;
     do { x = rr(X - hL - r, X + hL + r); y = rr(Y - r, Y + r); } while (!inRod(x, y, r - 8));
-    dots.push({ x, y, ph: rr(0, TAU), e: el('circle', { r: f1(rr(1.3, 2.3)), fill: '#cfe8ff', opacity: f1(rr(0.25, 0.5)), class: 'nohit' }, gCy) });
+    dots.push({ x, y, ph: rr(0, TAU), e: el('circle', { r: f1(rr(1.3, 2.3)), fill: '#a7deee', opacity: f1(rr(0.2, 0.4)), class: 'nohit' }, gCy) });
   }
   c.anchors.citoplasma = [X + hL + 10, Y + 30];
 
