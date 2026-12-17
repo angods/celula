@@ -50,7 +50,7 @@ La página arranca en 2D (`celula2d.html`); con el botón **3D** de la barra sup
 
 **Para probar:** buscá «crestas» con `/` y abrí el resultado de la mitocondria. Usá **Aislar** para separar los pliegues del resto del modelo. En la ficha, desplegá **Cómo funciona** y **Ponete a prueba** antes de revelar la respuesta. Podés enlazar vistas concretas con `celula2d.html?celula=pro&parte=pared` o `celula.html?detalle=mito&parte=crestas`.
 
-Estos modelos son esquemáticos. El ejemplo animal no representa todas las células eucariotas y el bacilo gramnegativo no representa todas las bacterias ni las arqueas. Colores, cantidades, formas y velocidades son didácticos. La barra de escala aproxima el plano de enfoque; los tamaños de las fichas tienen su propio contexto científico.
+Estos modelos son esquemáticos. El ejemplo animal no representa todas las células eucariotas y el bacilo gramnegativo no representa todas las bacterias ni las arqueas. Colores, cantidades, formas y velocidades son didácticos. La barra de escala aproxima el plano de enfoque; los tamaños de las fichas tienen su propio contexto científico. Las láminas rosadas del RE rugoso aparecen agrupadas en zonas y se continúan con la membrana nuclear externa. Las separaciones entre ellas no son orificios del núcleo. Ver [la microscopía de Shibata y col. (2010), figura 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC3008339/).
 
 ## 🎮 Controles
 
@@ -97,7 +97,7 @@ Estos modelos son esquemáticos. El ejemplo animal no representa todas las célu
 
 ## Rendimiento y pruebas
 
-El SVG de inicio no carga el motor 3D. En cada vista se construye el modelo solicitado y se reutiliza en visitas posteriores. Los ribosomas se simplifican a distancia y recuperan caras al acercarse. Se agrupan geometrías, se evita el posprocesado de pantalla completa y se ajusta la resolución del lienzo sin degradar el texto. La pestaña oculta no sostiene un bucle de dibujo. Con movimiento reducido se inicia en pausa.
+El SVG de inicio no carga el motor 3D. En cada vista se construye el modelo solicitado y se reutiliza en visitas posteriores. Los ribosomas se simplifican a distancia y recuperan una silueta más redonda al acercarse. En pausa, la imagen se redibuja con más resolución dentro de un tope y deja de consumir cuadros. Se agrupan geometrías, se evita el posprocesado de pantalla completa y se ajusta la resolución del lienzo sin degradar el texto. La pestaña oculta no sostiene un bucle de dibujo. Con movimiento reducido se inicia en pausa.
 
 ### Comprobar sin modificar los archivos distribuidos
 
@@ -107,10 +107,11 @@ Con Python 3 y Playwright, desde la raíz. La instalación de las herramientas n
 python -m pip install playwright
 python -m playwright install chromium --only-shell
 python tests/smoke.py
+python tests/visual_checks.py
 python tests/webgl_cost.py
 ```
 
-Podés definir `CHROMIUM_BIN` si ya tenés un ejecutable. La primera prueba entra por `index.html`, comprueba controles y fichas, cambia entre vistas, vuelve del motor flagelar y prueba el enlace de regreso sin WebGL2. La segunda cuenta llamadas de dibujo y primitivas de un cuadro con el corte abierto y la cámara inicial de cada versión. Acepta otra carpeta para comparar: `python tests/webgl_cost.py ../version-anterior`. Mide trabajo enviado, no velocidad, consumo de batería ni FPS.
+Podés definir `CHROMIUM_BIN` si ya tenés un ejecutable. La primera prueba entra por `index.html`, comprueba controles y fichas, cambia entre vistas, vuelve del motor flagelar y prueba el enlace de regreso sin WebGL2. La segunda comprueba la continuidad geométrica del flagelo en distintas fases del giro y que las cisternas del RE no cierren un anillo alrededor del núcleo. La última cuenta llamadas de dibujo y primitivas de un cuadro con el corte abierto y la cámara inicial de cada versión. Acepta otra carpeta para comparar: `python tests/webgl_cost.py ../version-anterior`. Mide trabajo enviado, no velocidad, consumo de batería ni FPS.
 
 ### Regenerar el motor, sólo si cambia three.js
 

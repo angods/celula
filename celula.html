@@ -401,18 +401,28 @@ if (query.get('celula') === 'pro' || query.get('detalle') === 'flag') {
   $('#loader a').href = 'celula2d.html?celula=pro';
 }
 const limited = navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4;
-// Un solo framebuffer. En pantallas densas el sobremuestreo ya suaviza las aristas.
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !limited && devicePixelRatio <= 1 });
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const screenDpr = devicePixelRatio || 1;
+// Un solo framebuffer. Suavizado nativo en pantallas no densas, incluido el escalado de 125 %.
+const msaa = !limited && (screenDpr <= 1 ||
+  (screenDpr <= 1.25 && innerWidth * innerHeight * screenDpr * screenDpr <= 1400000));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: msaa });
+const nativeAA = renderer.getContext().getContextAttributes()?.antialias === true;
 const hdr = renderer.extensions.has('EXT_color_buffer_float');
 const pixelRatio = { value: 1 };
 let quality = 1, slowFrames = 0, fastFrames = 0;
+let sharp = reduceMotion, cssW = 0, cssH = 0;
 function fitBuffer() {
-  // Sólo se ajusta el modelo 3D. El texto y las líneas conservan la resolución del equipo.
+  // Más resolución en una imagen detenida sin añadir trabajo continuo.
+  // En movimiento se conserva el presupuesto y la adaptación de los equipos lentos.
   const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
-  const budget = limited ? 850000 : 1800000;
-  const maxDpr = Math.min(devicePixelRatio || 1, limited ? 1.25 : 1.75,
+  const budget = limited ? (sharp ? 1150000 : 850000) : (sharp ? 2400000 : 1800000);
+  const dprLimit = limited ? (sharp ? 1.5 : 1.25) : (sharp ? 2 : 1.75);
+  const maxDpr = Math.min(devicePixelRatio || 1, dprLimit,
     Math.sqrt(budget / (w * h)), renderer.capabilities.maxTextureSize / Math.max(w, h));
-  const dpr = maxDpr * quality;
+  const dpr = maxDpr * (sharp ? 1 : quality);
+  if (w === cssW && h === cssH && dpr === pixelRatio.value) return;
+  cssW = w; cssH = h;
   pixelRatio.value = dpr;
   renderer.setDrawingBufferSize(w, h, dpr);
 }
@@ -433,7 +443,7 @@ controls.zoomSpeed = 0.9;
 controls.panSpeed = 0.7;
 controls.minDistance = 2.2;
 controls.maxDistance = 200;
-controls.autoRotate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+controls.autoRotate = !reduceMotion;
 controls.autoRotateSpeed = 0.55;
 
 // Iluminación suave de estudio. El mapa se calcula una vez a baja resolución.
@@ -602,7 +612,11 @@ function pmat(color, o = {}) {
     transparent: !!o.transparent, opacity: o.opacity ?? 1, depthWrite: o.depthWrite ?? true,
     flatShading: !!o.flat, vertexColors: !!o.vcol,
   });
-  if (o.cutter) { m.clippingPlanes = o.cutter.planes; m.clipIntersection = true; }
+  if (o.cutter) {
+    m.clippingPlanes = o.cutter.planes;
+    m.clipIntersection = true;
+    m.alphaToCoverage = nativeAA && !m.transparent && o.smoothCut !== false;
+  }
   m.userData.base = { color: m.color.clone(), emi: m.emissiveIntensity, opacity: m.opacity };
   return m;
 }
@@ -665,19 +679,24 @@ attribute float aAxis; varying vec3 vP; varying float vAx;
 void main(){ vP=position; vAx=aAxis; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`;
 const CAP_FS = /* glsl */`
 uniform vec3 uCut, uA, uB, uC1, uC2, uC3; uniform vec4 uRad; uniform vec2 uOff;
-uniform float uMode, uAlpha, uTime, uHL, uDim, uR0;
+uniform float uMode, uAlpha, uTime, uHL, uDim, uR0, uAA;
 varying vec3 vP; varying float vAx;
 ${NOISE}${SHAPE_GLSL}
 float segD(vec3 p, vec3 a, vec3 b){ vec3 pa=p-a, ba=b-a; float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-5),0.0,1.0); return length(pa-ba*h); }
 void main(){
-  if(vP.x<uCut.x-0.002||vP.y<uCut.y-0.002||vP.z<uCut.z-0.002) discard;
   vec3 q=vP-uA; float d=segD(vP,uA,uB);
   float f=shapeF(normalize(q+vec3(1e-5)));
   float rIn=uRad.x*mix(1.0,f,uRad.z)-uOff.x, rOut=uRad.y*mix(1.0,f,uRad.w)-uOff.y;
-  if(d>rOut||d<rIn) discard;
-  float t=(d-rIn)/max(rOut-rIn,1e-4);
+  float t=clamp((d-rIn)/max(rOut-rIn,1e-4),0.0,1.0);
   vec2 uv = vAx<0.5 ? q.yz : (vAx<1.5 ? q.xz : q.xy);
   float arc=atan(uv.y,uv.x)*d;
+  // Los bordes de un descarte de shader no tienen antialias geométrico.
+  // Cubrimos la transición de un píxel sin añadir otro paso de render.
+  float edge=min(rOut-d, rIn>1e-4 ? d-rIn : 1.0);
+  float aa=clamp(fwidth(d)*0.68,1e-4,0.032);
+  float coverage=uAA>0.5 ? smoothstep(-aa,aa,edge) : step(0.0,edge);
+  float stepPx=fwidth(arc) / 0.085;
+  if(coverage<0.015||vP.x<uCut.x-0.002||vP.y<uCut.y-0.002||vP.z<uCut.z-0.002) discard;
   vec3 N = vAx<0.5 ? vec3(1.,0.,0.) : (vAx<1.5 ? vec3(0.,1.,0.) : vec3(0.,0.,1.));
   float lit=0.8+0.2*dot(N,normalize(vec3(0.45,0.8,0.55)));
   vec3 c=uC1; float a=uAlpha;
@@ -685,9 +704,12 @@ void main(){
     c=uC1*(0.86+0.28*fbm(vP*6.0));
   } else if(uMode<1.5){
     float head=max(smoothstep(0.64,0.84,t),1.0-smoothstep(0.16,0.36,t));
-    float bead=1.0-smoothstep(0.2,0.44,length(fract(uv/0.05)-0.5));
-    vec3 tails=uC2*(0.88+0.24*vnoise(vec3(uv*60.0,t*4.0)));
-    c=mix(tails,uC1*(0.75+0.45*bead),head);
+    // Dos filas del esquema de la bicapa, no una retícula en toda la superficie.
+    float spotX=fract(arc/0.085+0.5*step(0.5,t))-0.5;
+    float spotY=min(abs(t-0.18),abs(t-0.82))*2.1;
+    float bead=(1.0-smoothstep(0.19,0.49,length(vec2(spotX,spotY))))*(1.0-smoothstep(0.4,1.12,stepPx));
+    vec3 tails=uC2*(0.91+0.16*sin(arc*16.0+3.0*t));
+    c=mix(tails,uC1*(0.85+0.28*bead),head);
     c=mix(c,uC3,smoothstep(0.45,0.5,t)*(1.0-smoothstep(0.5,0.55,t))*0.5);
   } else if(uMode<2.5){
     if(d>uR0){
@@ -708,17 +730,26 @@ void main(){
     float edge=smoothstep(rOut-0.35,rOut,d);
     c=uC1*(0.7+0.6*fl)+uC2*edge*0.6;
     a=uAlpha*(0.65+0.7*fl)+edge*0.22;
-    float spk=step(0.985,hash3(floor(vP*42.0))); c+=uC2*spk*0.7; a+=spk*0.25;
+    // El fondo permanece continuo: las partículas son los puntos animados del modelo.
   } else if(uMode<4.5){
     float fib=vnoise(vec3(uv*22.0,t*3.0)); c=uC1*(0.76+0.42*fib);
+  } else if(uMode<5.5){
+    float lattice=abs(sin((uv.x+0.65*uv.y)*29.0)*sin((uv.y-0.37*uv.x)*29.0));
+    float contrast=1.0-smoothstep(0.24,0.95,aa*29.0);
+    c=uC1*(0.92+0.12*vnoise(vP*4.0))+uC2*lattice*0.18*contrast;
   } else {
-    float g=max(smoothstep(0.86,0.97,abs(sin(uv.x*48.0))),smoothstep(0.86,0.97,abs(sin(uv.y*48.0))));
-    c=uC1*(0.84+0.18*fbm(vP*8.0))+uC2*g*0.4;
+    // Citosol del bacilo: reflejo amplio y suave, continuo entre las tres caras.
+    // La textura da profundidad, no representa corrientes del citoplasma.
+    float fold=cos(vP.x*1.75+vP.y*3.0-vP.z*2.4);
+    float veil=smoothstep(-0.9,0.75,vP.y+0.24*fold);
+    float rim=smoothstep(0.56,1.0,t);
+    c=mix(uC1,uC2,0.08+0.12*veil+0.18*rim+0.04*fold);
+    a=uAlpha*(0.84+0.22*veil+0.16*rim);
   }
   c*=lit;
   c=mix(c,c*0.22+vec3(0.01,0.015,0.03),uDim*0.8);
   c+=uC1*uHL*0.55;
-  gl_FragColor=vec4(c,clamp(a*(1.0-uDim*0.5),0.0,1.0));
+  gl_FragColor=vec4(c,coverage*clamp(a*(1.0-uDim*0.5),0.0,1.0));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 
@@ -762,17 +793,20 @@ function segDist(p, A, B) {
 }
 function makeCap(cell, cutter, o) {
   const A = o.A || V3(), B = o.B || A;
+  const translucent = (o.alpha ?? 1) < 1;
+  const coverageAA = !translucent && nativeAA;
   const u = {
     uCut: cutter.u, uA: { value: A }, uB: { value: B },
     uRad: { value: new THREE.Vector4(o.rIn ?? 0, o.rOut, o.irrIn ? 1 : 0, o.irrOut ? 1 : 0) },
     uOff: { value: new THREE.Vector2(o.offIn ?? 0, o.offOut ?? 0) },
     uMode: { value: o.mode ?? 0 }, uAlpha: { value: o.alpha ?? 1 }, uTime: U.time,
+    uAA: { value: coverageAA || translucent ? 1 : 0 },
     uHL: { value: 0 }, uDim: { value: 0 }, uR0: { value: o.r0 ?? 0 },
     uC1: { value: col(o.c1) }, uC2: { value: col(o.c2 ?? o.c1) }, uC3: { value: col(o.c3 ?? o.c1) },
   };
   const m = new THREE.ShaderMaterial({
     uniforms: u, vertexShader: CAP_VS, fragmentShader: CAP_FS, side: THREE.DoubleSide,
-    transparent: (o.alpha ?? 1) < 1, depthWrite: o.depthWrite ?? true,
+    transparent: translucent, alphaToCoverage: coverageAA, depthWrite: o.depthWrite ?? true,
   });
   const mesh = new THREE.Mesh(capGeo(o.mn, o.mx), m);
   mesh.frustumCulled = false;
@@ -893,17 +927,15 @@ ${NOISE}
 void main(){
   if(vL.x>uCut.x && vL.y>uCut.y && vL.z>uCut.z) discard;
   vec3 V=normalize(cameraPosition-vW); vec3 N=normalize(vN); if(uBack>0.5) N=-N;
-  float n1=vnoise(vL*2.2+vec3(0.0,uTime*0.25,0.0));
-  float n2=vnoise(vL*6.0-vec3(uTime*0.12));
-  float n3=0.4*n1+0.6*n2;
-  N=normalize(N+0.13*vec3(n1-0.5,n2-0.5,n3-0.5));
+  float swell=vnoise(vL*1.35+vec3(0.0,uTime*0.14,0.0));
+  N=normalize(N+0.065*(swell-0.5)*vec3(1.0,0.6,-0.8));
   float ndv=clamp(abs(dot(N,V)),0.0,1.0); float fr=pow(1.0-ndv,2.3);
   vec3 L=normalize(vec3(0.5,0.8,0.6)); vec3 H=normalize(L+V);
   float spec=pow(max(dot(N,H),0.0),80.0); float dif=max(dot(N,L),0.0);
-  float spots=smoothstep(0.65,0.82,n2);
+  float soft=smoothstep(0.25,0.8,swell);
   vec3 c; float a;
-  if(uBack>0.5){ c=mix(uC3,uC1*0.55,0.3+0.4*n1)*(0.5+0.5*dif)+uC2*spots*0.12; a=0.36+0.18*spots; }
-  else { c=mix(uC1*(0.22+0.4*dif),uC2*0.85,fr*0.9)+vec3(spec)*0.8+uC2*spots*0.06; a=clamp(0.06+0.74*fr+spec*0.34+spots*0.04,0.0,0.86); }
+  if(uBack>0.5){ c=mix(uC3,uC1*0.53,0.30+0.27*soft)*(0.61+0.39*dif); a=0.30+0.15*fr; }
+  else { c=mix(uC1*(0.28+0.39*dif),uC2*0.73,fr*0.91)+vec3(spec)*0.57; a=clamp(0.055+0.77*fr+spec*0.22+soft*0.026,0.0,0.86); }
   c=mix(c,c*0.3,uDim*0.7); c+=uC2*uHL*0.5*(0.35+fr);
   a=clamp(a*(1.0-uDim*0.5)+uHL*0.12,0.0,1.0);
   gl_FragColor=vec4(c,a);
@@ -1031,61 +1063,72 @@ function eukNucleus(cell, cut, E) {
   anchor(cell, 'cromatina', V3(0.0, 1.15, 0.85), 4.2);
 }
 
-function eukRER(cell, cut, E) {
-  const geos = [], ribos = [];
-  /* Cisternas en bandas apiladas que rodean el núcleo por completo (360°), con huecos entre ellas */
-  const bands = [[0.95, 0.15], [1.35, 0.15], [1.75, 0.15], [2.15, 0.14]];
-  const NU = 108, NV = 6;
-  for (let k = 0; k < 4; k++) {
-    const rk = 2.13 + k * 0.23;
-    bands.forEach(([tc, hw], b) => {
-      const p0 = -1.45 + k * 0.06 + b * 0.12;
-      const t0 = tc - hw + k * 0.01, t1 = tc + hw - k * 0.01;
-      const fn = (u, v, p) => {
-        const ph = p0 + TAU * u, th = t0 + (t1 - t0) * v;
-        const r = rk + 0.07 * Math.sin(ph * 9 + k * 1.7 + b * 2.1) + 0.03 * Math.sin(th * 11 + ph * 3);
-        return sph(r, th, ph, p);
-      };
-      const sg = paramSurface(fn, NU, NV), nrm = sg.attributes.normal;
-      /* Anillo cerrado: se promedian las normales de la costura para que no se note */
-      for (let j = 0; j <= NV; j++) {
-        const a = j * (NU + 1), z = a + NU;
-        _a.fromBufferAttribute(nrm, a).add(_b.fromBufferAttribute(nrm, z)).normalize();
-        nrm.setXYZ(a, _a.x, _a.y, _a.z); nrm.setXYZ(z, _a.x, _a.y, _a.z);
-      }
-      geos.push(sg);
-      for (const v of [0, 1]) {
-        const pts = [];
-        for (let i = 0; i < 120; i++) pts.push(fn(i / 120, v, V3()));
-        geos.push(tubeGeo(pts, 120, 0.034, 5, true));
-      }
-      for (let i = 0; i < 310; i++) {
-        const p = fn(R(), rr(0.05, 0.95), V3());
-        const nn = p.clone().normalize();
-        ribos.push(p.addScaledVector(nn, (R() < 0.5 ? -1 : 1) * 0.048));
-      }
-    });
-  }
-  /* Conexiones: la membrana nuclear externa se continúa con las cisternas del RE rugoso */
-  bands.forEach(([tc, hw], b) => {
-    for (let i = 0; i < 3; i++) {
-      const phc = -1.45 + b * 0.12 + ((i + rr(0.2, 0.8)) / 3) * TAU;
-      const fn = (u, v, p) => {
-        const ph = phc + (v - 0.5) * 0.16, th = tc;
-        const r0 = 2.13 + 0.07 * Math.sin(ph * 9 + b * 2.1) + 0.03 * Math.sin(th * 11 + ph * 3);
-        return sph(1.84 + (r0 - 1.84) * u, th, ph, p);
-      };
-      geos.push(paramSurface(fn, 6, 8));
+/* Las cisternas son láminas plegadas y localizadas, no capas de la envoltura.
+   Mismo esquema en el atlas y en la ampliación, con sus propios cortes.
+   Referencias geométricas: Puhka et al. (2007) y Terasaki et al. (2013). */
+function roughERRelief(nuclearRadius, scale, seed) {
+  const surfaces = [], ribosomes = [];
+  const random = rng(seed);
+  const sheet = (radius, start, end, theta, width, phase, count) => {
+    const point = (u, v, out = V3(), clearance = 0) => {
+      const phi = start + (end - start) * u + 0.12 * (v - 0.5) * Math.cos(u * Math.PI);
+      const envelope = 0.12 + 0.88 * Math.sin(Math.PI * u) ** 0.55;
+      const angle = theta + (v - 0.5) * width * envelope + 0.10 * Math.sin(5.4 * u + phase);
+      // Ondulación suave: separaciones y anchuras diferentes, no anillos concéntricos.
+      const relief = 0.08 * Math.sin(phi * 4.3 + phase) + 0.04 * Math.cos(6.0 * angle + phi);
+      return sph(nuclearRadius + scale * (radius + relief + clearance), angle, phi, out);
+    };
+    // Las dos caras se cierran suavemente en el borde. El espesor se exagera
+    // para leerlas en pantalla; no representa la anchura real del lumen.
+    const half = (u, v) => 0.047 * (Math.sin(Math.PI * u) * Math.sin(Math.PI * v)) ** 0.38;
+    for (const side of [1, -1]) surfaces.push(paramSurface((u, v, out) => {
+      const q = side === 1 ? v : 1 - v;
+      return point(u, q, out, side * half(u, q));
+    }, 35, 9));
+    const sampleCount = scale > 1 ? Math.ceil(count * 0.67) : count;
+    for (let i = 0; i < sampleCount; i++) {
+      const u = 0.03 + 0.94 * random(), v = 0.07 + 0.86 * random(), side = i % 2 ? 1 : -1;
+      ribosomes.push({ p: point(u, v, V3(), side * (half(u, v) + 0.022)), s: 0.8 + 0.4 * random() });
     }
-  });
-  for (let i = 0; i < 520; i++) ribos.push(randDir(V3()).multiplyScalar(1.895));
-  const mesh = new THREE.Mesh(merge(geos),
-    pmat('#e0607f', { side: THREE.DoubleSide, cutter: cut, cc: 0.6, rough: 0.34, sheen: 0.3, sheenColor: '#ffb8cb', emi: 0.05 }));
+    return point;
+  };
+  const near = [
+    sheet(0.32, -0.18, 2.44, 1.74, 0.41, 0.4, 200),
+    sheet(0.65, 0.12, 2.96, 1.82, 0.53, 0.9, 240),
+    sheet(0.98, 0.40, 2.86, 1.91, 0.50, 1.8, 220),
+  ];
+  const far = [
+    sheet(0.36, 2.62, 4.51, 1.08, 0.57, -0.2, 140),
+    sheet(0.66, 2.82, 4.80, 1.19, 0.47, 0.6, 160),
+  ];
+  function bridge(a, b, width = 0.055) {
+    const middle = a.clone().lerp(b, 0.5);
+    middle.addScaledVector(a.clone().normalize(), 0.07 * scale);
+    surfaces.push(tubeGeo([a, middle, b], 9, width * scale, 6));
+  }
+  // Transiciones cortas en la membrana exterior y entre cisternas vecinas.
+  const jointA = near[0](0.72, 0.30), jointB = far[0](0.24, 0.63);
+  bridge(jointA.clone().setLength(nuclearRadius - 0.035 * scale), jointA, 0.092);
+  bridge(jointB.clone().setLength(nuclearRadius - 0.027 * scale), jointB, 0.067);
+  bridge(near[0](0.92, 0.67), near[1](0.79, 0.56));
+  bridge(near[1](0.21, 0.64), near[2](0.13, 0.55));
+  bridge(far[0](0.87, 0.54), far[1](0.77, 0.61));
+  const geometry = merge(surfaces);
+  return { geometry, ribosomes, target: near[1](0.61, 0.67), exit: near[2](0.95, 0.80) };
+}
+
+function eukRER(cell, cut, E) {
+  const rer = roughERRelief(1.85, 1.0, 1983);
+  const mesh = new THREE.Mesh(rer.geometry, pmat('#e07794', {
+    side: THREE.DoubleSide, cutter: cut, rough: 0.44, cc: 0.5, emi: 0.035,
+  }));
   cell.group.add(mesh);
   own(cell, 'rer', mesh);
-  E.rerRibos = ribos;
-  anchor(cell, 'rer', V3(2.52, 0.57, 0.02), 6.5);
+  E.rerRibos = rer.ribosomes.map(({ p }) => p);
+  E.rerExit = rer.exit;
+  anchor(cell, 'rer', rer.target, 6.5);
 }
+
 
 function eukSER(cell, cut, E) {
   const nodes = [];
@@ -1109,6 +1152,9 @@ function eukSER(cell, cut, E) {
     });
     geos.push(new THREE.SphereGeometry(0.09, 12, 10).translate(a.x, a.y, a.z));
   });
+  const entry = nodes.reduce((best, p) => p.distanceToSquared(E.rerExit) < best.distanceToSquared(E.rerExit) ? p : best, nodes[0]);
+  const link = E.rerExit.clone().lerp(entry, 0.5).add(V3(0, -0.17, 0.05));
+  geos.push(tubeGeo([E.rerExit, link, entry], 16, 0.061, 6));
   const mesh = new THREE.Mesh(merge(geos),
     pmat('#b9d44f', { cutter: cut, cc: 0.75, rough: 0.3, sheen: 0.25, sheenColor: '#f3ffc4', emi: 0.06 }));
   cell.group.add(mesh);
@@ -1118,25 +1164,39 @@ function eukSER(cell, cut, E) {
   anchor(cell, 'rel', nodes.slice().sort((p, q) => p.distanceTo(c) - q.distanceTo(c))[0].clone(), 6.5);
 }
 
-// En las vistas generales hay miles de ribosomas de pocos píxeles.
-// Las 20 caras se comparten con normales suaves, sin eliminar instancias.
-function ribosomeGeo(radius, compact = false) {
-  const source = compact ? new THREE.OctahedronGeometry(radius, 0) : new THREE.IcosahedronGeometry(radius, 0);
+// Las geometrías se comparten entre todas las instancias, con normales radiales suaves.
+function ribosomeGeo(radius, level = 1) {
+  const source = level === 0 || level === 2
+    ? new THREE.OctahedronGeometry(radius, level === 2 ? 1 : 0)
+    : new THREE.IcosahedronGeometry(radius, level === 3 ? 1 : 0);
   source.deleteAttribute('normal'); source.deleteAttribute('uv');
-  const geo = mergeVertices(source);
-  geo.computeVertexNormals();
+  const geo = mergeVertices(source), p = geo.attributes.position;
+  const normals = new Float32Array(p.count * 3), n = V3();
+  for (let i = 0; i < p.count; i++) n.fromBufferAttribute(p, i).normalize().toArray(normals, i * 3);
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   return geo;
 }
-function ribosomeDetail(cell, meshes, radius) {
-  const fine = meshes[0].geometry, compact = ribosomeGeo(radius * 1.06, true);
-  // Por debajo de ~5 px se conserva cada ribosoma, con menos caras.
-  // Reutilizar ambas mallas evita generar memoria mientras se acerca la cámara.
+function ribosomeDetail(cell, meshes, radius, selectedParts = ['ribosomas', 'rer']) {
+  const geometries = [ribosomeGeo(radius * 1.06, 0), meshes[0].geometry];
+  let level = -1;
+  const many = meshes.reduce((sum, mesh) => sum + mesh.count, 0) > 1500;
+  // 8, 20, 32 o 80 caras según el tamaño en píxeles del dibujo.
+  // Separar los umbrales de subida y bajada evita cambios al rotar o variar un poco el zoom.
+  const thresholds = [0, 4.4, 7.6, 15], departures = [0, 3.5, 6.2, 12.5];
   cell.tick.push(() => {
     const distance = camera.position.distanceTo(controls.target);
-    const diameter = radius * canvas.height / (distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    const selected = S.sel === 'ribosomas' || S.sel === 'rer';
-    const next = selected || diameter > 5 ? fine : compact;
-    for (const mesh of meshes) mesh.geometry = next;
+    const diameter = radius * cell.group.scale.x * canvas.height /
+      (Math.max(0.01, distance) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    const minimum = selectedParts.includes(S.sel) ? 1 : 0;
+    // No se eleva a 80 caras una población grande mientras se mueve.
+    const maximum = sharp || (!many && !limited && quality > 0.8) ? 3 : quality > 0.65 ? 2 : 1;
+    let next = Math.min(maximum, Math.max(minimum, level));
+    while (next < maximum && diameter >= thresholds[next + 1]) next++;
+    while (next > minimum && diameter < departures[next]) next--;
+    if (next === level) return;
+    if (!geometries[next]) geometries[next] = ribosomeGeo(radius, next);
+    for (const mesh of meshes) mesh.geometry = geometries[next];
+    level = next;
   });
 }
 function eukRibosomes(cell, cut, E) {
@@ -1609,18 +1669,19 @@ function buildPro() {
   own(cell, 'pared', layer(1.18, pmat('#e05a4b', { cutter: cWall, rough: 0.4, cc: 0.6, emi: 0.06 }), cWall));
   own(cell, 'pared', layer(1.115, pmat('#a8322a', { cutter: cPg, rough: 0.6, cc: 0.2, emi: 0.06 }), cPg));
   own(cell, 'membrana', layer(1.07, pmat('#f4d03f', { cutter: cMem, cc: 0.6, rough: 0.35, emi: 0.07 }), cMem));
-  own(cell, 'citoplasma', layer(0.99, pmat('#2f6f9f', { cutter: cMem, side: THREE.BackSide, rough: 0.6, cc: 0.2, emi: 0.14 }), cMem));
+  own(cell, 'citoplasma', layer(0.99, pmat('#254e6b', { cutter: cMem, side: THREE.BackSide, rough: 0.66, emi: 0.1 }), cMem));
   own(cell, 'capsula', makeCap(cell, cCap, { A, B, rIn: 1.18, rOut: 1.36, mode: 4, c1: '#aaa15d', ...box }));
   own(cell, 'pared', makeCap(cell, cWall, { A, B, rIn: 1.14, rOut: 1.18, mode: 1, c1: '#ff8a7a', c2: '#ffd0c8', c3: '#c0392b', ...box }));
   own(cell, 'pared', makeCap(cell, cPg, { A, B, rIn: 1.085, rOut: 1.115, mode: 5, c1: '#a8322a', c2: '#ff8a7a', ...box }));
   own(cell, 'membrana', makeCap(cell, cMem, { A, B, rIn: 0.99, rOut: 1.07, mode: 1, c1: '#ffd84a', c2: '#fff1a8', c3: '#e0b020', ...box }));
-  own(cell, 'citoplasma', makeCap(cell, cMem, { A, B, rIn: 0, rOut: 0.99, mode: 3, c1: '#2a6fa8', c2: '#6cc0f0', alpha: 0.22, order: 3, ...box }), { shell: 'glass' });
+  own(cell, 'citoplasma', makeCap(cell, cMem, { A, B, rOut: 0.99, mode: 6,
+    c1: '#225e96', c2: '#7bd5ed', alpha: 0.3, order: 3, ...box }), { shell: 'glass' });
   const cp = [];
   while (cp.length < 2400) {
     const p = V3(rr(-3.5, 3.5), rr(-0.95, 0.95), rr(-0.95, 0.95));
     if (segDist(p, A, B) < 0.94) cp.push(p.x, p.y, p.z);
   }
-  const pts = makePoints(cp, { cutter: cMem, size: 2.0, alpha: 0.3, spin: 0, wob: 0.06, color: '#b5e6ff', order: 5 });
+  const pts = makePoints(cp, { cutter: cMem, size: 1.8, alpha: 0.23, spin: 0, wob: 0.025, color: '#9fdbeb', order: 5 });
   g.add(pts);
   own(cell, 'citoplasma', pts, { pick: false });
 
@@ -1742,24 +1803,29 @@ function buildPro() {
   own(cell, 'pili', sex);
   anchor(cell, 'pili', tipAnchor || V3(-2.2, 2.0, 0.3), 4);
 
-  /* Flagelo con motor rotatorio */
+  /* Unión visual del flagelo: el asiento fijo se superpone a la envoltura. */
+  const base = V3(A.x - 1.30, 0, 0);
   const fl = new THREE.Group();
-  fl.position.set(-3.9, 0, 0);
-  g.add(fl);
+  fl.position.copy(base);
   const hookM = pmat('#1d7a52', { cc: 0.8, rough: 0.3, emi: 0.08 });
   const filM = pmat('#27a065', { cc: 0.9, rough: 0.25, emi: 0.08, sheen: 0.5, sheenColor: '#c9ffe2' });
   const motM = pmat('#ffd84a', { emi: 0.22, cc: 0.6 });
-  const hook = new THREE.Mesh(tubeGeo([V3(0.05, 0, 0), V3(-0.25, 0.1, 0), V3(-0.5, 0.12, 0.02), V3(-0.62, 0.06, 0)], 30, 0.062, 8), hookM);
-  const motor = new THREE.Group();
-  for (let i = 0; i < 2; i++) {
-    const t = new THREE.Mesh(new THREE.TorusGeometry(0.12 - i * 0.02, 0.032, 10, 28), motM);
-    t.rotation.y = Math.PI / 2;
-    t.position.x = -0.05 - i * 0.07;
-    motor.add(t);
-  }
+  const tip = V3(-0.62, 0.06, 0);
+  const hook = new THREE.Mesh(merge([
+    tubeGeo([V3(0.24, 0, 0), V3(-0.25, 0.1, 0), V3(-0.5, 0.12, 0.02), tip], 30, 0.062, 8),
+    new THREE.SphereGeometry(0.064, 12, 8).translate(tip.x, tip.y, tip.z),
+  ]), hookM);
+  // El eje cierra el agujero de ambos anillos sin añadir llamadas de dibujo.
+  const motor = new THREE.Mesh(merge([
+    new THREE.CylinderGeometry(0.106, 0.106, 0.51, 16).rotateZ(Math.PI / 2).translate(0.105, 0, 0),
+    new THREE.TorusGeometry(0.12, 0.032, 10, 28).rotateY(Math.PI / 2).translate(-0.05, 0, 0),
+    new THREE.TorusGeometry(0.10, 0.032, 10, 28).rotateY(Math.PI / 2).translate(-0.12, 0, 0),
+  ]), motM);
+  motor.position.copy(base);
   const spin = new THREE.Group();
-  spin.position.set(-0.62, 0.06, 0);
-  fl.add(hook, motor, spin);
+  spin.position.copy(tip);
+  fl.add(hook, spin);
+  g.add(motor, fl);
   const hp = [], om = TAU / 1.3;
   for (let i = 0; i <= 260; i++) {
     const s = (i / 260) * 7.6, h = 0.34 * Math.min(1, s / 1.0) * (1 - (0.15 * s) / 7.6);
@@ -1771,6 +1837,7 @@ function buildPro() {
     fl.rotation.z = Math.sin(t * 0.8) * 0.07;
     fl.rotation.y = Math.cos(t * 0.6) * 0.09;
   });
+  own(cell, 'flagelo', motor);
   own(cell, 'flagelo', fl);
   anchor(cell, 'flagelo', V3(-6.6, 0.08, 0), 8);
 
@@ -1860,13 +1927,13 @@ function buildMitoDet() {
   own(cell, 'intermem', makeCap(cell, cut, { A, B, rIn: 1.33, rOut: 1.38, mode: 0, c1: COL.ims, ...box }));
   own(cell, 'membint', makeCap(cell, cut, { A, B, rIn: 1.28, rOut: 1.33, mode: 0, c1: COL.im, ...box }));
 
-  /* Porinas de la membrana externa */
+  /* Porinas de la membrana externa: corte exacto en instancias diminutas. */
   const por = [];
   for (let i = 0; i < 220; i++) {
     const x = rr(-HL, HL), th = rr(0, TAU), n = V3(0, Math.cos(th), Math.sin(th));
     por.push({ p: V3(x, 0, 0).addScaledVector(n, RO + 0.005), q: alignQuat(n) });
   }
-  mkInst(new THREE.CylinderGeometry(0.035, 0.035, 0.025, 10), pmat('#b8501f', { cutter: cut, emi: 0.02, env: 0.4 }), por, cell, 'membext');
+  mkInst(new THREE.CylinderGeometry(0.035, 0.035, 0.025, 10), pmat('#b8501f', { cutter: cut, emi: 0.02, env: 0.4, smoothCut: false }), por, cell, 'membext');
 
   /* ---- Cara del corte: una sección plana y opaca, como en los diagramas ----
      Sobre el plano y = 0 se dibujan la matriz y las crestas. Cada cresta es un pliegue en "U"
@@ -1947,7 +2014,8 @@ function buildMitoDet() {
   const ribs = [], gran = [];
   for (let i = 0; i < 70; i++) { const p = free(0.06); if (p) ribs.push({ p, s: rr(0.85, 1.15) }); }
   for (let i = 0; i < 9; i++) { const p = free(0.12); if (p) gran.push({ p: p.setY(0.04), s: rr(0.8, 1.2) }); }
-  mkInst(new THREE.IcosahedronGeometry(0.035, 1), pmat('#4b4fb8', { emi: 0.0, cc: 0.3 }), ribs, cell, 'mitorrib');
+  const mitoRib = mkInst(ribosomeGeo(0.035), pmat('#4b4fb8', { emi: 0.0, cc: 0.3 }), ribs, cell, 'mitorrib');
+  ribosomeDetail(cell, [mitoRib], 0.035, ['mitorrib']);
   mkInst(new THREE.SphereGeometry(0.065, 12, 8), pmat('#5a2a1c', { emi: 0.0, rough: 0.6 }), gran, cell, 'matriz');
   const dnaM = addWrithe(pmat('#7d55c7', { emi: 0.02, cc: 0.4, rough: 0.4 }), 0.006, 0.8), loops = [];
   for (const xc of [-2.2, -0.7, 0.8, 2.3]) {
@@ -2006,7 +2074,8 @@ function buildNucDet() {
   /* Ribosomas sobre la membrana externa */
   const rib = [];
   for (let i = 0; i < 1100; i++) rib.push({ p: randDir(V3()).multiplyScalar(3.07), s: rr(0.8, 1.2) });
-  mkInst(ribosomeGeo(0.045), pmat('#4a4fc9', { cutter: cut, emi: 0.03, cc: 0.3 }), rib, cell, 'membext');
+  const outerRib = mkInst(ribosomeGeo(0.045), pmat('#4a4fc9', { cutter: cut, emi: 0.03, cc: 0.3 }), rib, cell, 'membext');
+  ribosomeDetail(cell, [outerRib], 0.045, ['membext']);
 
   /* Lámina nuclear: malla de filamentos bajo la membrana interna */
   const lam = [];
@@ -2041,21 +2110,11 @@ function buildNucDet() {
   }
   mkInst(merge(pg), pmat('#e2b23c', { cutter: cut, emi: 0.03, cc: 0.4, rough: 0.4 }), pores, cell, 'poros');
 
-  /* RE rugoso en continuidad con la membrana externa (a la izquierda del corte) */
-  const rer = [], rerRib = [];
-  const PH0 = Math.PI / 2 + 0.15, PH1 = Math.PI + 0.55;
-  [3.5, 3.95].forEach((rk, k) => {
-    const fn = (u, v, p) => { const ph = PH0 + (PH1 - PH0) * u, th = 0.75 + 1.55 * v; return sph(rk + 0.06 * Math.sin(ph * 7 + k * 2) + 0.04 * Math.sin(th * 9), th, ph, p); };
-    rer.push(paramSurface(fn, 40, 30));
-    for (let i = 0; i < 300; i++) {
-      const p = fn(R(), R(), V3()), n = p.clone().normalize();
-      rerRib.push({ p: p.addScaledVector(n, (R() < 0.5 ? -1 : 1) * 0.05), s: rr(0.8, 1.2) });
-    }
-  });
-  rer.push(paramSurface((u, v, p) => sph(3.0 + 0.5 * u, 1.0 + 1.0 * v, PH0 + 0.12, p), 6, 16));
-  rer.push(paramSurface((u, v, p) => sph(3.5 + 0.45 * u, 1.2 + 0.7 * v, PH1 - 0.15, p), 6, 12));
-  add(merge(rer), pmat('#cf5f7c', { side: THREE.DoubleSide, cc: 0.5, rough: 0.4, emi: 0.02 }), 'rer');
-  mkInst(ribosomeGeo(0.045), pmat('#4a4fc9', { emi: 0.03, cc: 0.3 }), rerRib, cell, 'rer');
+  /* La ampliación utiliza las mismas cisternas localizadas, sin rodear el núcleo. */
+  const rer = roughERRelief(3.02, 1.45, 1203);
+  add(rer.geometry, pmat('#e07794', { side: THREE.DoubleSide, cutter: cut, cc: 0.5, rough: 0.44, emi: 0.035 }), 'rer');
+  const sheetRib = mkInst(ribosomeGeo(0.045), pmat('#4a4fc9', { cutter: cut, emi: 0.03, cc: 0.3 }), rer.ribosomes, cell, 'rer');
+  ribosomeDetail(cell, [sheetRib], 0.045, ['rer']);
 
   /* Nucléolo: centros fibrilares, componente fibrilar denso y componente granular */
   const NC = V3(-0.45, 0.35, -0.45), nucleolus = new THREE.Group();
@@ -2114,7 +2173,7 @@ function buildNucDet() {
   anchor(cell, 'eucro', V3(0.01, -0.9, 1.3), 3.5);
   anchor(cell, 'hetero', het.reduce((b, p) => (p.x > 0 && p.z < 0 && p.z > -1.2 && p.y < 0 ? p : b), het[0]), 2.6);
   anchor(cell, 'nucleoplasma', V3(1.4, -1.3, 0.01), 4);
-  anchor(cell, 'rer', rerRib.reduce((b, it) => (it.p.length() > 3.7 && it.p.z > b.p.z ? it : b), rerRib[0]).p.clone(), 3.5);
+  anchor(cell, 'rer', rer.target, 3.5);
   return cell;
 }
 
@@ -2401,7 +2460,13 @@ function buildFlagDet() {
   rotor.add(ms); own(cell, 'anilloMS', ms);
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 4.9, 24).translate(0, 1.95, 0), pmat('#e9f2ff', { emi: 0.04, cc: 0.6 }));
   rotor.add(rod); own(cell, 'varilla', rod);
-  const hook = new THREE.Mesh(tubeGeo([V3(0, 4.3, 0), V3(0.35, 5.2, 0.1), V3(-0.3, 6.3, -0.1), V3(0.15, 7.2, 0.05), V3(0, 8.0, 0)], 60, 0.62, 16), pmat('#1d9a68', { cc: 0.8, rough: 0.3, emi: 0.04 }));
+  // Los extremos redondeados se solapan con la varilla y el filamento.
+  const junction = new THREE.SphereGeometry(0.624, 20, 12);
+  const hook = new THREE.Mesh(merge([
+    tubeGeo([V3(0, 4.22, 0), V3(0.35, 5.2, 0.1), V3(-0.3, 6.3, -0.1), V3(0.15, 7.2, 0.05), V3(0, 8, 0)], 60, 0.62, 16),
+    junction.clone().translate(0, 4.22, 0),
+    junction.translate(0, 8, 0),
+  ]), pmat('#1d9a68', { cc: 0.8, rough: 0.3, emi: 0.04 }));
   rotor.add(hook); own(cell, 'gancho', hook);
   const hp = [];
   for (let i = 0; i <= 200; i++) { const s = (i / 200) * 11, a = Math.min(1, s / 2) * 0.95; hp.push(V3(a * Math.cos((s / 4.2) * TAU), 8 + s, a * Math.sin((s / 4.2) * TAU))); }
@@ -2481,7 +2546,7 @@ const FRAME = {
   mem: [10.5, 9.1], golgi: [8.7, 8.5], flag: [16, 27.5],
 };
 const BG = { euk: col('#0b2547'), pro: col('#08352f'), mito: col('#140a12'), nuc: col('#1d0f3d'), mem: col('#0b2a40'), golgi: col('#3a2208'), flag: col('#08352f') };
-const S = { cell: null, sel: null, hover: null, labels: true, cut: true, rot: controls.autoRotate, paused: matchMedia('(prefers-reduced-motion: reduce)').matches, iso: false, tour: false };
+const S = { cell: null, sel: null, hover: null, labels: true, cut: true, rot: controls.autoRotate, paused: reduceMotion, iso: false, tour: false };
 const infoEl = $('#info'), listEl = $('#partList'), labelsEl = $('#labels'), linesEl = $('#lines'), tipEl = $('#tip');
 const isNarrow = () => innerWidth <= 860;
 const partInfo = (id) => INFO[S.cell].parts.find((p) => p.id === id);
@@ -2549,6 +2614,20 @@ function anchorWorld(cell, part, out) {
 function focusPart(id) {
   const cell = cells[S.cell], p = cell.parts.get(id);
   if (!p || !p.anchor) return;
+  // Al aislar el RE importa ver su distribución, no sólo la cisterna
+  // donde cae la etiqueta. Encajar su esfera deja margen al girar.
+  if (S.iso && id === 'rer' && (S.cell === 'euk' || S.cell === 'nuc')) {
+    const sheet = p.meshes[0];
+    sheet.geometry.computeBoundingSphere();
+    const bounds = sheet.geometry.boundingSphere;
+    const target = sheet.localToWorld(bounds.center.clone());
+    const focal = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    const pixels = Math.max(80, Math.min(VO.available, VO.bottom - VO.top));
+    const halfAngle = Math.atan(pixels * 0.46 / focal);
+    const distance = Math.min(controls.maxDistance, bounds.radius * cell.group.scale.x / Math.sin(halfAngle));
+    flyTo(target, distance, null, 0.85);
+    return;
+  }
   const fullNucleus = S.cell === 'euk' && id === 'nucleo';
   const tgt = fullNucleus ? homeTarget(S.cell) : anchorWorld(cell, p, V3());
   const cw = cell.group.localToWorld((cell.center || V3()).clone());
@@ -2933,9 +3012,17 @@ canvas.addEventListener('pointerup', (e) => {
   pDown = null;
 });
 let hintHidden = false;
+let orbiting = false, sharpAt = 0, finishOrbit = 0;
 controls.addEventListener('start', () => {
+  orbiting = true;
+  clearTimeout(finishOrbit);
   fly.on = false;
   if (!hintHidden) { hintHidden = true; setTimeout(() => { $('#hint').style.opacity = '0'; }, 2500); }
+});
+controls.addEventListener('end', () => {
+  orbiting = false;
+  sharpAt = performance.now() + 140;
+  if (S.paused) finishOrbit = setTimeout(invalidate, 150);
 });
 addEventListener('keydown', (e) => {
   if (!Fichas.handlesShortcut(e)) return;
@@ -3004,6 +3091,12 @@ let simT = 0, first = true, lastPick = -Infinity;
 controls.addEventListener('change', () => { if (S.paused) invalidate(); });
 canvas.addEventListener('webglcontextrestored', invalidate);
 function frame(dt, now) {
+  const idle = S.paused && !orbiting && now >= sharpAt;
+  if (sharp !== idle) {
+    sharp = idle;
+    slowFrames = fastFrames = 0;
+    fitBuffer();
+  }
   if (!S.paused) { simT += dt; adaptQuality(dt); }
   U.time.value = simT;
 
@@ -3038,7 +3131,6 @@ function frame(dt, now) {
     hoverQ = null; lastPick = now;
   }
   applyHighlights(dt);
-
 
   if (fly.on) {
     fly.t = S.paused ? 1 : fly.t + dt / fly.dur;

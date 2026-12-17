@@ -23,7 +23,7 @@
 
   function partCard(model, part, is3D, isolated) {
     const index = model.parts.indexOf(part);
-    const where = model.parent ? ['Forma parte de', model.title]
+    const where = model.parent ? [model.from === 'nucleo' && part.id === 'rer' ? 'Vista asociada' : 'Forma parte de', model.title]
       : ['Presente en', PRES[part.id] || (model === INFO.euk ? 'Eucariotas' : 'Procariotas')];
     const detail = INFO[part.detail];
     let more = '';
